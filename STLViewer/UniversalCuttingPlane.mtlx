@@ -1,0 +1,76 @@
+<?xml version="1.0"?>
+<materialx version="1.38" colorspace="lin_rec709">
+  <!-- Universal Cutting Plane Material - works with any geometry -->
+  <!-- This shader makes everything on one side of a plane transparent -->
+  
+  <nodegraph name="UniversalCuttingPlaneGraph">
+    <!-- Input parameters -->
+    <input name="plane_normal" type="vector3" value="0.0, 1.0, 0.0" uiname="Plane Normal" doc="Normal vector of the cutting plane in world space"/>
+    <input name="plane_point" type="vector3" value="0.0, 0.0, 0.0" uiname="Plane Point" doc="A point on the cutting plane in world space"/>
+    <input name="flip_direction" type="boolean" value="false" uiname="Flip Cut Direction" doc="Flip which side is cut away"/>
+    <input name="smooth_edge" type="float" value="0.001" uiname="Edge Smoothness" doc="Smoothness of the cut edge (0 for hard edge)"/>
+    
+    <!-- Get world position -->
+    <geompropvalue name="world_position" type="vector3">
+      <input name="geomprop" type="string" value="world_position" />
+    </geompropvalue>
+    
+    <!-- Calculate vector from plane point to current position -->
+    <subtract name="position_vector" type="vector3">
+      <input name="in1" type="vector3" nodename="world_position" />
+      <input name="in2" type="vector3" interfacename="plane_point" />
+    </subtract>
+    
+    <!-- Calculate signed distance to plane -->
+    <dotproduct name="signed_distance" type="float">
+      <input name="in1" type="vector3" nodename="position_vector" />
+      <input name="in2" type="vector3" interfacename="plane_normal" />
+    </dotproduct>
+    
+    <!-- Flip direction if requested -->
+    <multiply name="flipped_distance" type="float">
+      <input name="in1" type="float" nodename="signed_distance" />
+      <input name="in2" type="float" value="1.0" />
+    </multiply>
+    
+    <ifequal name="apply_flip" type="float">
+      <input name="value1" type="boolean" interfacename="flip_direction" />
+      <input name="value2" type="boolean" value="true" />
+      <input name="in1" type="float" value="-1.0" />
+      <input name="in2" type="float" value="1.0" />
+    </ifequal>
+    
+    <multiply name="final_distance" type="float">
+      <input name="in1" type="float" nodename="signed_distance" />
+      <input name="in2" type="float" nodename="apply_flip" />
+    </multiply>
+    
+    <!-- Create smooth or hard edge based on smoothness parameter -->
+    <smoothstep name="opacity_mask" type="float">
+      <input name="in" type="float" nodename="final_distance" />
+      <input name="low" type="float" value="0.0" />
+      <input name="high" type="float" interfacename="smooth_edge" />
+    </smoothstep>
+    
+    <!-- Pass through the original surface shader but with modified opacity -->
+    <dot name="opacity_passthrough" type="float">
+      <input name="in" type="float" nodename="opacity_mask" />
+    </dot>
+    
+    <!-- Output the opacity value -->
+    <output name="opacity_out" type="float" nodename="opacity_passthrough" />
+  </nodegraph>
+  
+  <!-- Modifier material that can be applied on top of existing materials -->
+  <nodedef name="ND_cutting_plane_modifier" node="cutting_plane_modifier">
+    <input name="plane_normal" type="vector3" value="0.0, 1.0, 0.0" />
+    <input name="plane_point" type="vector3" value="0.0, 0.0, 0.0" />
+    <input name="flip_direction" type="boolean" value="false" />
+    <input name="smooth_edge" type="float" value="0.001" />
+    <output name="opacity_out" type="float" />
+  </nodedef>
+  
+  <nodegraph name="cutting_plane_modifier" nodedef="ND_cutting_plane_modifier">
+    <output name="opacity_out" type="float" nodegraph="UniversalCuttingPlaneGraph" />
+  </nodegraph>
+</materialx>
