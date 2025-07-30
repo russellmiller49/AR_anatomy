@@ -1,6 +1,5 @@
 import SwiftUI
 import RealityKit
-import MeshSlicer
 
 /// Presents the immersive 3D content.  The view model is supplied from the
 /// application so that it can also be shared with other scenes (for example
@@ -15,11 +14,20 @@ struct ImmersiveView: View {
             await viewModel.setupContent(content)
         }
         .task {
+            // Debug bundle contents
+            viewModel.debugBundleContents()
+            
             // Load from the selected file URL
             if let fileURL = FileURLManager.shared.selectedFileURL {
                 await viewModel.loadAnatomyModelFromFile(fileURL)
             } else {
-                print("No file URL available")
+                // Load the first bundled model by default
+                if let firstModel = STLViewerViewModel.bundledModels.first {
+                    print("Attempting to load bundled model: \(firstModel.name)")
+                    await viewModel.loadBundledModel(firstModel)
+                } else {
+                    print("No bundled models available")
+                }
             }
         }
         .gesture(

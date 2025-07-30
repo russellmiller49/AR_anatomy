@@ -1,0 +1,46 @@
+# STLViewer Project – Custom Cursor Rules
+
+[GENERAL]
+# Naming and Structure
+- Use US English for all comments, docs, and UI text.
+- All new Swift files must include a module-level docstring summarizing purpose and main classes/functions.
+- UI, business logic, and file IO must be in separate files/modules per project structure above.
+- Metal shader files (.metal, .mtlx) should have a comment block at the top explaining their function and inputs/outputs.
+
+# Commit Guidelines
+- Commit messages must be concise: start with imperative verb (e.g., "Add cutting plane slider", "Fix OBJ loader crash").
+- Reference issue numbers in commits when possible.
+- Never commit generated device-specific or build files (e.g., DerivedData, .xcuserstate, .DS_Store).
+
+# Code Formatting
+- Use SwiftLint and clang-format for Swift and Metal code.
+- Max line length: 120.
+- Use 4 spaces for indentation in Swift, 2 spaces in Metal.
+- UI code (SwiftUI) must group related View modifiers, and use computed properties for reusable layouts.
+
+# Documentation
+- Every public function/class requires docstrings with parameter types and description.
+- Update `INTEGRATION_GUIDE.md` and `claude.md` when adding major new features or changing workflows.
+
+[DEBUGGING]
+# Code Review & Debug
+- All PRs must pass before merge: model loading (USDZ/OBJ/PLY), basic manipulation, and cutting plane function on at least one sample model.
+- Use Cursor/Claude's "Explain" to clarify complex code blocks—summaries must be posted as comments.
+- Annotate bugfixes with a comment describing the root cause and why the fix works.
+
+# Testing
+- New features must be demoed on at least 2 different anatomical models (use heart/lung as minimum).
+- Write/maintain unit tests for file loading, cutting plane logic, and UI controls if possible.
+- When debugging, create a Markdown checklist of steps taken and solutions tried (keep in `/debug_logs/`).
+
+[COLLABORATION]
+- Discussions about major architectural changes must use issues or discussions, not PR comments.
+- When using Claude, always summarize feedback in PRs or issues.
+- Pull requests should request at least one code review (use Cursor's "Request review" feature).
+
+[AI USAGE]
+- Use Claude for:
+    - Explaining non-obvious Swift, Metal, or RealityKit code.
+    - Suggesting refactors or optimization, especially for mesh handling or shader performance.
+    - Generating clear, self-contained code examples or bug reproduction steps.
+- Do **not** use AI to write license, legal, or sensitive user data text.

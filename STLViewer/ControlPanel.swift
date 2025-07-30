@@ -1,6 +1,76 @@
 import SwiftUI
 import RealityKit
 
+struct ModelSelectionView: View {
+    @ObservedObject var viewModel: STLViewerViewModel
+    
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("Select a Model")
+                .font(.headline)
+                .padding(.top)
+            
+            ForEach(STLViewerViewModel.bundledModels, id: \.fileName) { model in
+                Button(action: {
+                    Task {
+                        await viewModel.loadBundledModel(model)
+                    }
+                }) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Image(systemName: "cube.box.fill")
+                                .font(.title2)
+                                .foregroundColor(.blue)
+                            
+                            VStack(alignment: .leading) {
+                                Text(model.name)
+                                    .font(.headline)
+                                    .foregroundColor(.primary)
+                                
+                                Text(model.description)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            
+                            Spacer()
+                            
+                            if viewModel.selectedModel?.fileName == model.fileName {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(.green)
+                            }
+                        }
+                        .padding()
+                        .background(
+                            RoundedRectangle(cornerRadius: 10)
+                                .fill(viewModel.selectedModel?.fileName == model.fileName ? 
+                                      Color.blue.opacity(0.1) : Color.gray.opacity(0.1))
+                        )
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            
+            Divider()
+                .padding(.vertical)
+            
+            // Load from file option
+            Button(action: {
+                // This would open a file picker - implementation depends on platform
+                print("Load from file not yet implemented")
+            }) {
+                HStack {
+                    Image(systemName: "folder.badge.plus")
+                    Text("Load from File...")
+                }
+            }
+            .buttonStyle(.bordered)
+            
+            Spacer()
+        }
+        .padding()
+    }
+}
+
 struct ControlPanel: View {
     @ObservedObject var viewModel: STLViewerViewModel
     @State private var selectedTab = 0
@@ -10,8 +80,9 @@ struct ControlPanel: View {
         VStack(spacing: 0) {
             // Tab selector
             Picker("View", selection: $selectedTab) {
-                Text("Objects").tag(0)
-                Text("Settings").tag(1)
+                Text("Models").tag(0)
+                Text("Objects").tag(1)
+                Text("Settings").tag(2)
             }
             .pickerStyle(.segmented)
             .padding()
@@ -23,8 +94,10 @@ struct ControlPanel: View {
                 ScrollView {
                     switch selectedTab {
                     case 0:
-                        ObjectListView(viewModel: viewModel, searchText: $searchText)
+                        ModelSelectionView(viewModel: viewModel)
                     case 1:
+                        ObjectListView(viewModel: viewModel, searchText: $searchText)
+                    case 2:
                         SettingsView(viewModel: viewModel)
                     default:
                         EmptyView()
@@ -115,17 +188,6 @@ struct ObjectRow: View {
 struct SettingsView: View {
     @ObservedObject var viewModel: STLViewerViewModel
     
-    private func getSliderRange() -> (x: ClosedRange<Float>, y: ClosedRange<Float>, z: ClosedRange<Float>) {
-        if let bounds = viewModel.getModelBounds() {
-            let padding: Float = 0.1
-            let xRange = (bounds.min.x - padding)...(bounds.max.x + padding)
-            let yRange = (bounds.min.y - padding)...(bounds.max.y + padding)
-            let zRange = (bounds.min.z - padding)...(bounds.max.z + padding)
-            return (x: xRange, y: yRange, z: zRange)
-        } else {
-            return (x: -0.5...0.5, y: -0.5...0.5, z: -0.5...0.5)
-        }
-    }
     // Local state for model scale.  This is initialised from the view model on
     // appearance.  The slider range has been widened to accommodate life‑size
     // values.  Users can adjust the scale between 0.1× and 2×.
@@ -157,82 +219,6 @@ struct SettingsView: View {
                         .foregroundColor(.secondary)
                 }
 
-                // Enhanced cutting plane controls
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text("Cutting Plane")
-                            .font(.subheadline)
-                            .bold()
-                        Spacer()
-                        Toggle("", isOn: $viewModel.cuttingPlaneEnabled)
-                            .labelsHidden()
-                    }
-                    
-                    if viewModel.cuttingPlaneEnabled {
-                        // Plane orientation buttons
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Orientation")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                            HStack {
-                                Button("Axial") {
-                                    viewModel.setAxialPlane()
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                                
-                                Button("Sagittal") {
-                                    viewModel.setSagittalPlane()
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                                
-                                Button("Coronal") {
-                                    viewModel.setCoronalPlane()
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                            }
-                        }
-                        
-                        // Position sliders based on current orientation
-                        if viewModel.cuttingPlaneNormal == [0, 1, 0] {
-                            // Axial plane - Y position
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Position: \(viewModel.cuttingPlanePosition.y, specifier: "%.3f")")
-                                    .font(.caption)
-                                Slider(value: Binding(
-                                    get: { viewModel.cuttingPlanePosition.y },
-                                    set: { viewModel.cuttingPlanePosition.y = $0 }
-                                ), in: getSliderRange().y)
-                            }
-                        } else if viewModel.cuttingPlaneNormal == [1, 0, 0] {
-                            // Sagittal plane - X position
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Position: \(viewModel.cuttingPlanePosition.x, specifier: "%.3f")")
-                                    .font(.caption)
-                                Slider(value: Binding(
-                                    get: { viewModel.cuttingPlanePosition.x },
-                                    set: { viewModel.cuttingPlanePosition.x = $0 }
-                                ), in: getSliderRange().x)
-                            }
-                        } else {
-                            // Coronal plane - Z position
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Position: \(viewModel.cuttingPlanePosition.z, specifier: "%.3f")")
-                                    .font(.caption)
-                                Slider(value: Binding(
-                                    get: { viewModel.cuttingPlanePosition.z },
-                                    set: { viewModel.cuttingPlanePosition.z = $0 }
-                                ), in: getSliderRange().z)
-                            }
-                        }
-                        
-                        Text("Cross-sectional view like medical imaging")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                }
 
                 // Rotation sliders
                 VStack(alignment: .leading, spacing: 8) {
@@ -316,15 +302,3 @@ struct SettingsView: View {
         }
     }
 }
-
-// Temporary patch: add showOnlyCategory if missing
-extension STLViewerViewModel {
-    func showOnlyCategory(_ category: SceneObject.ObjectCategory) {
-        // Shows only objects of the given category
-        for index in sceneObjects.indices {
-            sceneObjects[index].isVisible = (sceneObjects[index].category == category)
-            sceneObjects[index].entity?.isEnabled = sceneObjects[index].isVisible
-        }
-    }
-}
-
