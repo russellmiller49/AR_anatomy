@@ -118,7 +118,19 @@ class STLViewerViewModel: ObservableObject {
             print("Loading model from: \(fileURL)")
             let anatomyModel = try await Entity.init(contentsOf: fileURL)
             print("Model loaded successfully from file!")
-            anatomyModel.scale = [modelScale, modelScale, modelScale]
+            
+            // Preserve original scale and materials for remeshed models
+            let shouldPreserveOriginal = shouldPreserveOriginalMaterials(fileURL)
+            
+            if !shouldPreserveOriginal {
+                anatomyModel.scale = [modelScale, modelScale, modelScale]
+            } else {
+                // For remeshed models, use a more conservative scale
+                let remeshedScale = calculateAppropriateScale(for: anatomyModel)
+                anatomyModel.scale = [remeshedScale, remeshedScale, remeshedScale]
+                print("[DEBUG] Applied remeshed model scale: \(remeshedScale)")
+            }
+            
             let handle = ModelEntity(mesh: .generateBox(size: 0.1), materials: [SimpleMaterial(color: .gray.withAlphaComponent(0.5), isMetallic: false)])
             handle.position = SIMD3<Float>(0, -0.15, 0)
             handle.generateCollisionShapes(recursive: true)
@@ -128,7 +140,13 @@ class STLViewerViewModel: ObservableObject {
             updateModelRotation()
             rootEntity?.addChild(handle)
             print("Handle and model added to scene")
-            await processHierarchy(entity: anatomyModel, parentName: "")
+            
+            if shouldPreserveOriginal {
+                await processHierarchyPreservingMaterials(entity: anatomyModel, parentName: "")
+            } else {
+                await processHierarchy(entity: anatomyModel, parentName: "")
+            }
+            
             await MainActor.run {
                 isLoading = false
                 print("Loaded \(sceneObjects.count) anatomical structures")
@@ -140,6 +158,88 @@ class STLViewerViewModel: ObservableObject {
                 loadError = "Failed to load model: \(error.localizedDescription)"
                 print("Error loading model: \(error)")
             }
+        }
+    }
+    
+    private func shouldPreserveOriginalMaterials(_ fileURL: URL) -> Bool {
+        let fileName = fileURL.lastPathComponent.lowercased()
+        // Check if this is a remeshed model that should preserve original materials
+        let isRemeshed = fileName.contains("remesh") || fileName.contains("compressed") || fileName.contains("optimized") || fileName.contains("patient")
+        
+        print("[DEBUG] Model file: \(fileName)")
+        print("[DEBUG] Should preserve original materials: \(isRemeshed)")
+        
+        return isRemeshed
+    }
+    
+    private func calculateAppropriateScale(for entity: Entity) -> Float {
+        // Calculate bounding box to determine appropriate scale
+        var minBounds = SIMD3<Float>(Float.infinity, Float.infinity, Float.infinity)
+        var maxBounds = SIMD3<Float>(-Float.infinity, -Float.infinity, -Float.infinity)
+        
+        calculateBounds(for: entity, minBounds: &minBounds, maxBounds: &maxBounds)
+        
+        let size = maxBounds - minBounds
+        let maxDimension = max(size.x, size.y, size.z)
+        
+        // Target size of about 0.5 meters for anatomical models
+        let targetSize: Float = 0.5
+        let scale = targetSize / maxDimension
+        
+        print("[DEBUG] Model bounds: min=\(minBounds), max=\(maxBounds), size=\(size)")
+        print("[DEBUG] Calculated scale: \(scale)")
+        
+        return max(0.1, min(scale, 5.0)) // Clamp between 0.1 and 5.0
+    }
+    
+    private func calculateBounds(for entity: Entity, minBounds: inout SIMD3<Float>, maxBounds: inout SIMD3<Float>) {
+        if let modelEntity = entity as? ModelEntity {
+            if let mesh = modelEntity.model?.mesh {
+                let bounds = mesh.bounds
+                let transformedMin = entity.transform.matrix * SIMD4<Float>(bounds.min, 1)
+                let transformedMax = entity.transform.matrix * SIMD4<Float>(bounds.max, 1)
+                
+                minBounds = min(minBounds, SIMD3<Float>(transformedMin.x, transformedMin.y, transformedMin.z))
+                maxBounds = max(maxBounds, SIMD3<Float>(transformedMax.x, transformedMax.y, transformedMax.z))
+            }
+        }
+        
+        for child in entity.children {
+            calculateBounds(for: child, minBounds: &minBounds, maxBounds: &maxBounds)
+        }
+    }
+    
+    private func processHierarchyPreservingMaterials(entity: Entity, parentName: String) async {
+        let skipNames = ["Geom", "Materials", "Anatomy_Model_Root", "Collection"]
+        if skipNames.contains(entity.name) {
+            for child in entity.children {
+                await processHierarchyPreservingMaterials(entity: child, parentName: parentName)
+            }
+            return
+        }
+        if entity.components[ModelComponent.self] != nil {
+            let organName = entity.name
+                .replacingOccurrences(of: "_", with: " ")
+                .replacingOccurrences(of: "-", with: " ")
+            if organName.lowercased().contains("label") {
+                return
+            }
+            
+            // Don't override colors for remeshed models
+            let category = getCategoryForOrgan(organName)
+            let sceneObject = SceneObject(
+                name: formatOrganName(organName),
+                entity: entity,
+                color: .systemGray, // Use neutral color for remeshed models
+                category: category
+            )
+            await MainActor.run {
+                sceneObjects.append(sceneObject)
+                print("Appended sceneObject (preserved materials): \(sceneObject.name), visible: \(sceneObject.isVisible), category: \(sceneObject.category.rawValue)")
+            }
+        }
+        for child in entity.children {
+            await processHierarchyPreservingMaterials(entity: child, parentName: entity.name)
         }
     }
     
@@ -236,7 +336,20 @@ class STLViewerViewModel: ObservableObject {
             } else if var material = modelEntity.model?.materials.first as? UnlitMaterial {
                 material.color = .init(tint: color)
                 modelEntity.model?.materials = [material]
+            } else if var material = modelEntity.model?.materials.first as? SimpleMaterial {
+                material.color = color
+                material.metallic = 0.0
+                material.roughness = 0.7
+                modelEntity.model?.materials = [material]
+            } else if var material = modelEntity.model?.materials.first as? OcclusionMaterial {
+                // For occlusion materials, create a new physically based material
+                var newMaterial = PhysicallyBasedMaterial()
+                newMaterial.baseColor = .init(tint: color)
+                newMaterial.roughness = 0.7
+                newMaterial.metallic = 0.0
+                modelEntity.model?.materials = [newMaterial]
             } else {
+                // Default fallback for unknown material types
                 var material = PhysicallyBasedMaterial()
                 material.baseColor = .init(tint: color)
                 material.roughness = 0.7
