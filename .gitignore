@@ -90,7 +90,7 @@ iOSInjectionProject/
 .DS_Store
 
 # Large 3D model files - these should be downloaded separately or stored elsewhere
-*.usdz
+# Note: *.usdz files are tracked by Git LFS, so they're allowed
 *.usd
 *.stl
 *.obj
